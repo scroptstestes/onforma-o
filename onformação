@@ -1,0 +1,274 @@
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local player = Players.LocalPlayer
+
+local function ser(v, d, seen)
+	if type(v) == "table" then
+		if d <= 0 or seen[v] then
+			return "{...}"
+		end
+		seen[v] = true
+		local p = {}
+		for k, x in pairs(v) do
+			p[#p + 1] = tostring(k) .. "=" .. ser(x, d - 1, seen)
+		end
+		return "{" .. table.concat(p, ", ") .. "}"
+	end
+	return tostring(v)
+end
+
+local function sec(out, titulo, fn)
+	out[#out + 1] = ""
+	out[#out + 1] = "=== " .. titulo .. " ==="
+	local ok, err = pcall(fn)
+	if not ok then
+		out[#out + 1] = "ERRO: " .. tostring(err)
+	end
+end
+
+local function scan()
+	local out = {}
+	local c = player.Character
+	local hrp = c and c:FindFirstChild("HumanoidRootPart")
+
+	sec(out, "BASICO", function()
+		out[#out + 1] = "Executor: " .. tostring(identifyexecutor and identifyexecutor() or "?")
+		out[#out + 1] = "mouse1click: " .. tostring(mouse1click ~= nil)
+		out[#out + 1] = "setclipboard: " .. tostring(setclipboard ~= nil)
+		out[#out + 1] = "PlaceId: " .. game.PlaceId
+		if hrp then
+			local p = hrp.Position
+			out[#out + 1] = string.format("Posicao: %d, %d, %d", p.X, p.Y, p.Z)
+		end
+		local data = player:FindFirstChild("Data")
+		if data then
+			for _, v in ipairs(data:GetChildren()) do
+				if v:IsA("ValueBase") then
+					out[#out + 1] = "Data." .. v.Name .. " = " .. tostring(v.Value)
+				end
+			end
+		end
+	end)
+
+	sec(out, "FERRAMENTAS", function()
+		for _, src in ipairs({c, player:FindFirstChild("Backpack")}) do
+			if src then
+				for _, t in ipairs(src:GetChildren()) do
+					if t:IsA("Tool") then
+						out[#out + 1] = src.Name .. ": " .. t.Name
+					end
+				end
+			end
+		end
+	end)
+
+	sec(out, "TABELAS DE QUEST (modulos do jogo)", function()
+		local achou = false
+		for _, m in ipairs(RS:GetDescendants()) do
+			if m:IsA("ModuleScript") and m.Name:lower():find("quest") then
+				achou = true
+				out[#out + 1] = "-- " .. m:GetFullName()
+				local ok, res = pcall(require, m)
+				if ok then
+					out[#out + 1] = ser(res, 8, {})
+				else
+					out[#out + 1] = "nao leu: " .. tostring(res)
+				end
+			end
+		end
+		if not achou then
+			out[#out + 1] = "Nenhum modulo com 'quest' no nome"
+		end
+	end)
+
+	sec(out, "NPCs DE MISSAO (workspace.NPCs)", function()
+		local f = workspace:FindFirstChild("NPCs")
+		if not f then
+			out[#out + 1] = "Pasta NPCs nao existe"
+			return
+		end
+		for _, n in ipairs(f:GetChildren()) do
+			local pos = ""
+			local ok, pv = pcall(function()
+				return n:GetPivot().Position
+			end)
+			if ok then
+				pos = string.format(" (%d, %d, %d)", pv.X, pv.Y, pv.Z)
+			end
+			out[#out + 1] = n.Name .. pos
+		end
+	end)
+
+	sec(out, "INIMIGOS (workspace.Enemies)", function()
+		local enemiesFolder = workspace:FindFirstChild("Enemies")
+		if not enemiesFolder then
+			out[#out + 1] = "Pasta Enemies nao existe"
+			return
+		end
+		local g = {}
+		for _, m in ipairs(enemiesFolder:GetChildren()) do
+			local h = m:FindFirstChildOfClass("Humanoid")
+			if h and m ~= c and not Players:GetPlayerFromCharacter(m) then
+				local e = g[m.Name]
+				if not e then
+					local r = m:FindFirstChild("HumanoidRootPart")
+					local p = r and r.Position
+					e = {
+						n = 0,
+						hp = h.MaxHealth,
+						pasta = m.Parent and m.Parent:GetFullName() or "?",
+						pos = p and string.format("%d,%d,%d", p.X, p.Y, p.Z) or "?"
+					}
+					g[m.Name] = e
+				end
+				e.n = e.n + 1
+			end
+		end
+		local lista = {}
+		for nome, e in pairs(g) do
+			lista[#lista + 1] = {nome, e}
+		end
+		table.sort(lista, function(a, b)
+			return a[1] < b[1]
+		end)
+		for _, it in ipairs(lista) do
+			out[#out + 1] = string.format("%s | qtd %d | vida %d | %s | %s",
+				it[1], it[2].n, it[2].hp, it[2].pasta, it[2].pos)
+		end
+	end)
+
+	sec(out, "REMOTES", function()
+		local totalRemotes = 0
+		for _, v in ipairs(RS:GetDescendants()) do
+			if v:IsA("RemoteEvent") or v:IsA("RemoteFunction") then
+				out[#out + 1] = v:GetFullName()
+				totalRemotes = totalRemotes + 1
+			end
+		end
+		if totalRemotes == 0 then
+			out[#out + 1] = "Nenhum Remote encontrado"
+		end
+	end)
+
+	return table.concat(out, "\n")
+end
+
+-- GUI
+local sg = Instance.new("ScreenGui")
+sg.Name = "Diagnostico"
+sg.ResetOnSpawn = false
+
+local f = Instance.new("Frame", sg)
+f.Size = UDim2.new(0, 330, 0, 380)
+f.Position = UDim2.new(0.03, 0, 0.08, 0)
+f.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+f.BorderSizePixel = 0
+Instance.new("UICorner", f).CornerRadius = UDim.new(0, 12)
+
+local sf = Instance.new("ScrollingFrame", f)
+sf.Position = UDim2.new(0, 8, 0, 8)
+sf.Size = UDim2.new(1, -16, 1, -100)
+sf.BackgroundColor3 = Color3.fromRGB(10, 10, 14)
+sf.BorderSizePixel = 0
+sf.ScrollBarThickness = 6
+sf.AutomaticCanvasSize = Enum.AutomaticSize.Y
+sf.CanvasSize = UDim2.new()
+
+local box = Instance.new("TextBox", sf)
+box.Size = UDim2.new(1, -8, 0, 0)
+box.AutomaticSize = Enum.AutomaticSize.Y
+box.BackgroundTransparency = 1
+box.TextColor3 = Color3.new(1, 1, 1)
+box.Font = Enum.Font.Code
+box.TextSize = 12
+box.TextXAlignment = Enum.TextXAlignment.Left
+box.TextYAlignment = Enum.TextYAlignment.Top
+box.TextWrapped = true
+box.MultiLine = true
+box.ClearTextOnFocus = false
+box.TextEditable = false -- selecionavel, mas nao editavel
+box.Text = "Toque em ESCANEAR"
+
+local pageLbl = Instance.new("TextLabel", f)
+pageLbl.Position = UDim2.new(0.3, 0, 1, -88)
+pageLbl.Size = UDim2.new(0.4, 0, 0, 20)
+pageLbl.BackgroundTransparency = 1
+pageLbl.TextColor3 = Color3.new(1, 1, 1)
+pageLbl.Font = Enum.Font.GothamBold
+pageLbl.TextSize = 12
+pageLbl.Text = "0/0"
+
+local full, pages, cur = "", {}, 1
+local TAM = 5000
+
+local function mostrar()
+	box.Text = pages[cur] or ""
+	pageLbl.Text = cur .. "/" .. #pages
+	sf.CanvasPosition = Vector2.new()
+end
+
+local function paginar(t)
+	pages = {}
+	local i = 1
+	while i <= #t do
+		pages[#pages + 1] = t:sub(i, i + TAM - 1)
+		i = i + TAM
+	end
+	if #pages == 0 then
+		pages[1] = ""
+	end
+	cur = 1
+	mostrar()
+end
+
+local function btn(texto, x, y, w, cor, cb)
+	local b = Instance.new("TextButton", f)
+	b.Size = UDim2.new(w, 0, 0, 32)
+	b.Position = UDim2.new(x, 0, 1, y)
+	b.BackgroundColor3 = cor
+	b.TextColor3 = Color3.new(1, 1, 1)
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 12
+	b.Text = texto
+	Instance.new("UICorner", b)
+	b.Activated:Connect(cb)
+	return b
+end
+
+btn("◀", 0.03, -92, 0.25, Color3.fromRGB(60, 60, 75), function()
+	if cur > 1 then
+		cur = cur - 1
+		mostrar()
+	end
+end)
+btn("▶", 0.72, -92, 0.25, Color3.fromRGB(60, 60, 75), function()
+	if cur < #pages then
+		cur = cur + 1
+		mostrar()
+	end
+end)
+
+local copiarBtn
+btn("ESCANEAR", 0.03, -50, 0.3, Color3.fromRGB(50, 170, 80), function()
+	box.Text = "Escaneando..."
+	task.wait()
+	full = scan()
+	paginar(full)
+end)
+copiarBtn = btn("COPIAR TUDO", 0.35, -50, 0.35, Color3.fromRGB(0, 140, 220), function()
+	if setclipboard and full ~= "" then
+		setclipboard(full)
+		copiarBtn.Text = "COPIADO!"
+		task.wait(1.5)
+		copiarBtn.Text = "COPIAR TUDO"
+	else
+		copiarBtn.Text = "SEM CLIPBOARD"
+		task.wait(1.5)
+		copiarBtn.Text = "COPIAR TUDO"
+	end
+end)
+btn("X", 0.72, -50, 0.25, Color3.fromRGB(220, 70, 70), function()
+	sg:Destroy()
+end)
+
+sg.Parent = player:WaitForChild("PlayerGui")
